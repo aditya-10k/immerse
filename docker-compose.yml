@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: immerse_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-immerse}
+      POSTGRES_USER: ${POSTGRES_USER:-immerse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-immerse_dev_pw}
+    ports:
+      - "${POSTGRES_PORT:-5434}:5432"
+    volumes:
+      - immerse_pgdata:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-immerse} -d ${POSTGRES_DB:-immerse}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  adminer:
+    image: adminer:latest
+    container_name: immerse_adminer
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+      ADMINER_DESIGN: nette
+    ports:
+      - "8081:8080"
+
+volumes:
+  immerse_pgdata:

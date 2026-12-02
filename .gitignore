@@ -1,0 +1,28 @@
+# Environments & Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Large Media & Runtime Caches
+media/*.mp4
+media/*.mov
+media/*.mkv
+data/media_cache/
+data/tmp_probe/
+.agents/
+skills-lock.json
+*.dump
+*.log
+.DS_Store
+Thumbs.db
