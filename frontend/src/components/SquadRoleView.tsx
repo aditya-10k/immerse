@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { DemoMatch, MatchSquadResponse, SquadPlayerEntry } from '../types'
 import { apiUrl } from '../utils/api'
 import { getConcededPer90, getPlayerRole, getSavePct, getStartRatePct } from '../utils/roleMetrics'
@@ -6,6 +6,8 @@ import { ClubCrest } from './PlayerAvatar'
 
 interface Props {
   match: DemoMatch
+  data: MatchSquadResponse | null
+  loading: boolean
   onSelectPlayer: (entry: SquadPlayerEntry) => void
 }
 
@@ -74,26 +76,8 @@ function RoleStatPill({ entry }: { entry: SquadPlayerEntry }) {
   )
 }
 
-export function SquadRoleView({ match, onSelectPlayer }: Props) {
-  const [data, setData] = useState<MatchSquadResponse | null>(null)
-  const [loading, setLoading] = useState(false)
+export function SquadRoleView({ match, data, loading, onSelectPlayer }: Props) {
   const [side, setSide] = useState<'home' | 'away'>('home')
-
-  useEffect(() => {
-    let active = true
-    setLoading(true)
-    fetch(apiUrl(`/api/live/${match.match_id}/squad`))
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json: MatchSquadResponse | null) => {
-        if (active && json) setData(json)
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [match.match_id])
 
   const players = side === 'home' ? data?.home_players ?? [] : data?.away_players ?? []
   const roles = (['FWD', 'MID', 'DEF', 'GK'] as const).map((r) => ({

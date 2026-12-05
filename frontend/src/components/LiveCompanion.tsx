@@ -1,6 +1,6 @@
 import { Compass, Layers, Mic, Pause, Play, Radio, RotateCcw, Search, Users, Volume2, VolumeX } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CatchUpResponse, DemoMatch, LiveCardItem, LiveStateResponse, SeekResponse, SquadPlayerEntry } from '../types'
+import type { CatchUpResponse, DemoMatch, LiveCardItem, LiveStateResponse, MatchSquadResponse, SeekResponse, SquadPlayerEntry } from '../types'
 import { ClubCrest } from './PlayerAvatar'
 import { PlayerDetailModal } from './PlayerDetailModal'
 import { SquadRoleView } from './SquadRoleView'
@@ -104,6 +104,8 @@ export function LiveCompanion({ glanceOnly, matches, activeMatchId }: Props) {
   const [muted, setMuted] = useState(false)
   const [liveState, setLiveState] = useState<LiveStateResponse | null>(null)
   const [syncingEdge, setSyncingEdge] = useState(false)
+  const [squadByMatch, setSquadByMatch] = useState<Record<string, MatchSquadResponse>>({})
+  const [squadLoading, setSquadLoading] = useState(false)
   const [railTab, setRailTab] = useState<'live' | 'catchup' | 'squad'>('live')
   const [catchUp, setCatchUp] = useState<CatchUpResponse | null>(null)
   const [catchUpLoading, setCatchUpLoading] = useState(false)
@@ -160,9 +162,11 @@ export function LiveCompanion({ glanceOnly, matches, activeMatchId }: Props) {
     }
   }, [activeMatch])
 
-  // Initial sync when match changes
+  // Initial sync when match changes: load live state + Squad XI once upfront before enabling playback
   useEffect(() => {
     if (!activeMatch) return
+    const mid = activeMatch.match_id
+    setLiveState(null)
     setPinnedCardId(null)
     setHasPendingNewCard(false)
     setDvrActive(false)
@@ -180,8 +184,34 @@ export function LiveCompanion({ glanceOnly, matches, activeMatchId }: Props) {
       setPlaying(false)
     }
     advanceEdge(24, 24, true)
+    if (!squadByMatch[mid]) {
+      let active = true
+      setSquadLoading(true)
+      fetch(apiUrl(`/api/live/${mid}/squad`))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json: MatchSquadResponse | null) => {
+          if (active && json) {
+            setSquadByMatch((prev) => ({ ...prev, [mid]: json }))
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (active) setSquadLoading(false)
+        })
+      return () => {
+        active = false
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeMatch?.match_id])
+
+  const squadData = activeMatch ? squadByMatch[activeMatch.match_id] ?? null : null
+  const isMatchReady = Boolean(
+    activeMatch &&
+      liveState &&
+      liveState.match?.match_id === activeMatch.match_id &&
+      !squadLoading,
+  )
 
   // Silently buffer commentary 24s ahead without advancing visible liveEdge / pins (zero spoilers!)
   useEffect(() => {
@@ -432,10 +462,29 @@ export function LiveCompanion({ glanceOnly, matches, activeMatchId }: Props) {
                   setLiveEdge(Math.min(Math.floor(durationSec), Math.floor(cur)))
                 }
               }}
-              onPlay={() => setPlaying(true)}
+              onPlay={() => {
+                if (!isMatchReady) {
+                  videoRef.current?.pause()
+                  setPlaying(false)
+                  return
+                }
+                setPlaying(true)
+              }}
               onPause={() => setPlaying(false)}
               className="w-full h-full object-contain bg-black"
             />
+
+            {!isMatchReady && (
+              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-black/75 backdrop-blur-sm text-white">
+                <div
+                  className="h-7 w-7 rounded-full border-2 border-t-transparent animate-spin"
+                  style={{ borderColor: 'var(--primary)', borderTopColor: 'transparent' }}
+                />
+                <span className="text-xs font-semibold tracking-wide">
+                  Initializing match commentary &amp; Squad XI...
+                </span>
+              </div>
+            )}
 
             {/* Top-Right Status Pill (keeps top-left native broadcast TV scoreboard unobstructed) */}
             <div className="absolute top-3 right-3 z-10 flex items-center gap-2 pointer-events-auto">
@@ -483,7 +532,9 @@ export function LiveCompanion({ glanceOnly, matches, activeMatchId }: Props) {
           <div className="px-3.5 py-2 flex items-center gap-3 border-t" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
             <button
               type="button"
+              disabled={!isMatchReady}
               onClick={() => {
+                if (!isMatchReady) return
                 const vid = videoRef.current
                 if (!vid) return
                 if (vid.paused) {
@@ -492,7 +543,7 @@ export function LiveCompanion({ glanceOnly, matches, activeMatchId }: Props) {
                   vid.pause()
                 }
               }}
-              className="control-shape p-1.5 neo-pill cursor-pointer border"
+              className="control-shape p-1.5 neo-pill cursor-pointer border disabled:opacity-40 disabled:cursor-not-allowed"
               style={{ borderColor: 'var(--border)' }}
               aria-label={playing ? 'Pause' : 'Play'}
             >
@@ -508,7 +559,7 @@ export function LiveCompanion({ glanceOnly, matches, activeMatchId }: Props) {
               {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
             </button>
 
-            <div className="flex-1 flex flex-col gap-1">
+            <div className={`flex-1 flex flex-col gap-1 ${!isMatchReady ? 'pointer-events-none opacity-50' : ''}`}>
               <div
                 className="relative h-2.5 rounded-full cursor-pointer"
                 style={{ backgroundColor: 'var(--surface-raised)' }}
@@ -1004,6 +1055,8 @@ export function LiveCompanion({ glanceOnly, matches, activeMatchId }: Props) {
         {railTab === 'squad' && (
           <SquadRoleView
             match={activeMatch}
+            data={squadData}
+            loading={squadLoading}
             onSelectPlayer={(entry) => setSelectedSquadPlayer(entry)}
           />
         )}
