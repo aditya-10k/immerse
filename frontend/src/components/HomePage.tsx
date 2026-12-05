@@ -1,4 +1,4 @@
-import { Play } from 'lucide-react'
+import { Play, RefreshCw } from 'lucide-react'
 import type { DemoMatch } from '../types'
 import { apiUrl } from '../utils/api'
 import { ClubCrest } from './PlayerAvatar'
@@ -6,6 +6,10 @@ import { ClubCrest } from './PlayerAvatar'
 interface Props {
   matches: DemoMatch[]
   loading?: boolean
+  wakingUp?: boolean
+  wakeElapsedSec?: number
+  error?: string | null
+  onRetry?: () => void
   onSelectMatch: (matchId: string) => void
 }
 
@@ -22,18 +26,81 @@ function cleanCompetition(raw: string): string {
     .trim()
 }
 
-export function HomePage({ matches, loading = false, onSelectMatch }: Props) {
+export function HomePage({
+  matches,
+  loading = false,
+  wakingUp = false,
+  wakeElapsedSec = 0,
+  error = null,
+  onRetry,
+  onSelectMatch,
+}: Props) {
   return (
-    <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 flex flex-col justify-center">
+    <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 flex flex-col justify-center gap-6">
       {loading && matches.length === 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {[0, 1, 2].map((idx) => (
-            <div
-              key={idx}
-              className="panel-surface h-88 animate-pulse border"
-              style={{ borderColor: 'var(--border)' }}
-            />
-          ))}
+        <>
+          <div
+            className="panel-surface p-4 border flex items-center justify-between gap-3"
+            style={{
+              borderColor: wakingUp ? 'var(--primary)' : 'var(--border)',
+              backgroundColor: 'var(--surface)',
+            }}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className="h-5 w-5 rounded-full border-2 border-t-transparent animate-spin shrink-0"
+                style={{ borderColor: 'var(--primary)', borderTopColor: 'transparent' }}
+              />
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-semibold">
+                  {wakingUp ? 'Waking up free backend server...' : 'Connecting to live match server...'}
+                </div>
+                {wakingUp && (
+                  <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
+                    Free-tier hosting spins down when idle. First load usually takes 30–45 seconds.
+                  </div>
+                )}
+              </div>
+            </div>
+            {wakingUp && (
+              <span className="font-mono-num text-xs font-semibold shrink-0" style={{ color: 'var(--primary)' }}>
+                {wakeElapsedSec}s
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {[0, 1, 2].map((idx) => (
+              <div
+                key={idx}
+                className="panel-surface h-88 animate-pulse border"
+                style={{ borderColor: 'var(--border)' }}
+              />
+            ))}
+          </div>
+        </>
+      ) : error && matches.length === 0 ? (
+        <div
+          className="panel-surface p-6 border flex flex-col sm:flex-row items-center justify-between gap-4"
+          style={{ borderColor: 'var(--border)' }}
+        >
+          <div>
+            <div className="text-sm font-semibold">Unable to reach match server</div>
+            <div className="text-xs mt-1" style={{ color: 'var(--muted)' }}>
+              {error}
+            </div>
+          </div>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="control-shape px-4 py-2 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shrink-0"
+              style={{ backgroundColor: 'var(--primary)', color: 'var(--on-primary)' }}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Retry</span>
+            </button>
+          )}
         </div>
       ) : (
         <section className="grid grid-cols-1 md:grid-cols-3 gap-6">

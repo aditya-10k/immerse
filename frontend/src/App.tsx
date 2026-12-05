@@ -1,5 +1,5 @@
 import { ArrowLeft, Moon, Sun } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { HomePage } from './components/HomePage'
 import { LiveCompanion } from './components/LiveCompanion'
 import { ClubCrest } from './components/PlayerAvatar'
@@ -11,23 +11,57 @@ export function App() {
   const [screen, setScreen] = useState<'home' | 'watch'>('home')
   const [matches, setMatches] = useState<DemoMatch[]>([])
   const [loadingMatches, setLoadingMatches] = useState(true)
+  const [wakingUp, setWakingUp] = useState(false)
+  const [wakeElapsedSec, setWakeElapsedSec] = useState(0)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [activeMatchId, setActiveMatchId] = useState('roma_monza')
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
   }, [theme])
 
-  useEffect(() => {
+  const loadMatches = useCallback(async () => {
     setLoadingMatches(true)
-    fetch(apiUrl('/api/live/matches'))
-      .then((r) => (r.ok ? r.json() : []))
-      .then((rows: DemoMatch[]) => {
-        setMatches(rows)
-        if (rows.length > 0) setActiveMatchId(rows[0].match_id)
-      })
-      .catch(() => {})
-      .finally(() => setLoadingMatches(false))
+    setWakingUp(false)
+    setWakeElapsedSec(0)
+    setLoadError(null)
+
+    const startedAt = Date.now()
+    const tick = window.setInterval(() => {
+      const secs = Math.floor((Date.now() - startedAt) / 1000)
+      setWakeElapsedSec(secs)
+      if (secs >= 2) setWakingUp(true)
+    }, 1000)
+
+    try {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          const r = await fetch(apiUrl('/api/live/matches'))
+          if (r.ok) {
+            const rows: DemoMatch[] = await r.json()
+            setMatches(rows)
+            if (rows.length > 0) setActiveMatchId(rows[0].match_id)
+            return
+          }
+        } catch {
+          // Render cold-start / transient 502 while container boots
+        }
+        if (attempt < 4) {
+          setWakingUp(true)
+          await new Promise((res) => window.setTimeout(res, 4000))
+        }
+      }
+      setLoadError('Backend server took too long to wake up. Please retry.')
+    } finally {
+      window.clearInterval(tick)
+      setLoadingMatches(false)
+      setWakingUp(false)
+    }
   }, [])
+
+  useEffect(() => {
+    loadMatches()
+  }, [loadMatches])
 
   const activeMatch = matches.find((m) => m.match_id === activeMatchId) ?? matches[0]
 
@@ -111,6 +145,10 @@ export function App() {
         <HomePage
           matches={matches}
           loading={loadingMatches}
+          wakingUp={wakingUp}
+          wakeElapsedSec={wakeElapsedSec}
+          error={loadError}
+          onRetry={loadMatches}
           onSelectMatch={(matchId) => {
             setActiveMatchId(matchId)
             setScreen('watch')
