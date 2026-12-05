@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import hashlib
+import hmac
 import os
 from pathlib import Path
 import sys
 import time
 from typing import Any
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urlencode, urlparse
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -598,6 +600,44 @@ def _pick_club_star(cur: Any, team_id: str) -> dict[str, Any] | None:
     return row
 
 
+def _presign_s3_get(object_key: str, expires: int = 86400) -> str | None:
+    """Zero-dependency AWS SigV4 presigned GET URL for private S3/Tigris video buckets."""
+    bucket = os.getenv("S3_BUCKET", "").strip()
+    access_key = os.getenv("AWS_ACCESS_KEY_ID", "").strip()
+    secret_key = os.getenv("AWS_SECRET_ACCESS_KEY", "").strip()
+    endpoint = os.getenv("AWS_ENDPOINT_URL_S3", "https://t3.storage.dev").strip().rstrip("/")
+    region = os.getenv("AWS_REGION", "auto").strip() or "auto"
+    if not (bucket and access_key and secret_key and endpoint):
+        return None
+    parsed = urlparse(endpoint)
+    host = f"{bucket}.{parsed.netloc}"
+    canonical_uri = f"/{quote(object_key.lstrip('/'), safe='/~._-')}"
+    now = datetime.now(timezone.utc)
+    amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+    datestamp = now.strftime("%Y%m%d")
+    scope = f"{datestamp}/{region}/s3/aws4_request"
+    qp = {
+        "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+        "X-Amz-Credential": f"{access_key}/{scope}",
+        "X-Amz-Date": amz_date,
+        "X-Amz-Expires": str(expires),
+        "X-Amz-SignedHeaders": "host",
+    }
+    canonical_qs = urlencode(sorted(qp.items()), quote_via=quote)
+    canonical_req = f"GET\n{canonical_uri}\n{canonical_qs}\nhost:{host}\n\nhost\nUNSIGNED-PAYLOAD"
+    str_to_sign = f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{hashlib.sha256(canonical_req.encode('utf-8')).hexdigest()}"
+
+    def _sign(k: bytes, msg: str) -> bytes:
+        return hmac.new(k, msg.encode("utf-8"), hashlib.sha256).digest()
+
+    k_date = _sign(("AWS4" + secret_key).encode("utf-8"), datestamp)
+    k_reg = _sign(k_date, region)
+    k_svc = _sign(k_reg, "s3")
+    k_sig = _sign(k_svc, "aws4_request")
+    sig = hmac.new(k_sig, str_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{parsed.scheme}://{host}{canonical_uri}?{canonical_qs}&X-Amz-Signature={sig}"
+
+
 @app.get("/api/live/matches")
 def live_matches() -> list[dict[str, Any]]:
     with get_conn() as conn, conn.cursor() as cur:
@@ -618,7 +658,8 @@ def live_matches() -> list[dict[str, Any]]:
     cdn_base = os.getenv("VIDEO_CDN_BASE", "").strip().rstrip("/")
     for r in rows:
         clip = live_engine.MEDIA_DIR / r["video_filename"]
-        external_url = r.get("video_url") or (f"{cdn_base}/{r['video_filename']}" if cdn_base else None)
+        signed_url = _presign_s3_get(r["video_filename"])
+        external_url = r.get("video_url") or signed_url or (f"{cdn_base}/{r['video_filename']}" if cdn_base else None)
         r["video_url"] = external_url
         r["video_ready"] = bool(external_url) or (clip.exists() and clip.stat().st_size > 1_000_000)
         r["home_logo_proxy"] = proxied_media_url(r["home_logo_dark"] or r["home_logo"])
