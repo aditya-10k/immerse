@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: immerse-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: MEDIA_CACHE_DIR
+        value: /tmp/media_cache
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_API_KEY_2
+        sync: false
+      - key: VIDEO_CDN_BASE
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
